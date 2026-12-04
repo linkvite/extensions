@@ -46,6 +46,7 @@ const ok = (data) => ({
 });
 
 const calls = [];
+const bodies = {};
 const results = [];
 async function step(name, fn) {
 	try {
@@ -71,6 +72,7 @@ await ctx.route(`${API}/**`, (route) => {
 	const {pathname} = new URL(req.url());
 	const key = `${req.method()} ${pathname}`;
 	calls.push(key);
+	if (req.postData()) bodies[key] = req.postDataJSON();
 	switch (key) {
 		case 'POST /v1/auth/login':
 			return route.fulfill(ok({user, access_token: 'at', refresh_token: 'rt'}));
@@ -162,6 +164,12 @@ await step('saves a page (context-menu window)', async () => {
 	await save.getByRole('button', {name: /^save$/i}).click({timeout: 10_000});
 	await save.getByText('Saved to Linkvite.').waitFor({timeout: 10_000});
 	assert.ok(calls.includes('POST /v1/bookmarks'), 'create request sent');
+	const body = bodies['POST /v1/bookmarks'];
+	// the page's own metadata goes as client_metadata; unedited fields aren't
+	// sent as if the user typed them
+	assert.equal(body.client_metadata?.source, 'dom', JSON.stringify(body));
+	assert.ok(body.client_metadata.title, 'page title sent');
+	assert.equal(body.title, undefined, 'unedited title not sent explicitly');
 });
 
 await step('"Open" opens the bookmark in a normal tab', async () => {

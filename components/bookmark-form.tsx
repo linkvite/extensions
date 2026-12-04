@@ -1,5 +1,6 @@
 import {Star, X} from 'lucide-react';
 import {useState} from 'react';
+import type {ClientMetadata} from '@/lib/page';
 import {CollectionPicker, type CollectionRef} from './collection-picker';
 import {cn, Field, Input, Textarea} from './ui';
 
@@ -13,6 +14,11 @@ export type Draft = {
 	favicon: string;
 	starred: boolean;
 	collection: CollectionRef;
+	/**
+	 * What the page itself says (read from the tab), sent as client_metadata
+	 * so the server can tell it from fields the user typed.
+	 */
+	page?: ClientMetadata | null;
 };
 
 export const emptyDraft = (p: Partial<Draft> = {}): Draft => ({
