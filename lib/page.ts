@@ -38,6 +38,89 @@ function readPage(): PageInfo {
 	};
 }
 
+/**
+ * Titles of bot checks, block and error pages, which must never be saved as
+ * a bookmark's metadata. Same list as the server (cultus
+ * pkg/parser/clientmeta.go): keep them in sync.
+ */
+const CHALLENGE_PHRASES = [
+	'just a moment',
+	'attention required',
+	'access denied',
+	'access to this page has been denied',
+	'verify you are human',
+	'verifying you are human',
+	'are you a robot',
+	'are you human',
+	'checking your browser',
+	'checking if the site connection is secure',
+	'one more step',
+	'security check',
+	'ddos-guard',
+	'sucuri website firewall',
+	'request blocked',
+	'bot verification',
+	'403 forbidden',
+	'404 not found',
+	'page not found',
+	'500 internal server error',
+	'502 bad gateway',
+	'503 service unavailable',
+	'service unavailable',
+	'too many requests',
+	'error 1020',
+];
+/** Junk only as the whole title ("Forbidden Planet" is a film). */
+const CHALLENGE_TITLES = [
+	'forbidden',
+	'not found',
+	'please wait',
+	'captcha',
+	'error',
+	'blocked',
+	'unauthorized',
+	'denied',
+	'loading',
+	'redirecting',
+];
+
+export function isChallengeTitle(title: string): boolean {
+	const t = title
+		.trim()
+		.toLowerCase()
+		.replace(/[.… !]+$/, '');
+	if (!t) return false;
+	if (CHALLENGE_TITLES.includes(t)) return true;
+	// the phrase, then the end or anything but a letter/digit ("Just a
+	// moment...", "Attention Required! | Cloudflare")
+	return CHALLENGE_PHRASES.some(
+		(p) => t.startsWith(p) && !/[\p{L}\p{N}]/u.test(t.charAt(p.length)),
+	);
+}
+
+/**
+ * The page's metadata as Linkvite's API takes it (`client_metadata` on
+ * POST /bookmarks): read from the live tab, so it's what the user sees even
+ * where the server is blocked. Null for a challenge page or nothing useful.
+ */
+export function clientMetadata(info: PageInfo | null) {
+	if (!info || isChallengeTitle(info.title)) return null;
+	const title =
+		info.title === info.url || info.title === new URL(info.url).hostname
+			? ''
+			: info.title;
+	if (!title && !info.description && !info.image) return null;
+	return {
+		title,
+		description: info.description,
+		image: info.image,
+		favicon: info.favicon,
+		source: 'dom' as const,
+	};
+}
+
+export type ClientMetadata = NonNullable<ReturnType<typeof clientMetadata>>;
+
 /** The tab's own metadata, or null where scripts can't run (browser pages, stores, PDFs). */
 export async function pageInfo(tabId: number): Promise<PageInfo | null> {
 	try {

@@ -10,7 +10,13 @@ import {
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
 import {APP_URL} from '@/lib/env';
-import {activeTab, isSavable, pageInfo} from '@/lib/page';
+import {
+	activeTab,
+	clientMetadata,
+	isChallengeTitle,
+	isSavable,
+	pageInfo,
+} from '@/lib/page';
 import type {Settings} from '@/lib/storage';
 import {openTab} from '@/lib/tabs';
 import {BookmarkForm, type Draft, emptyDraft} from './bookmark-form';
@@ -23,6 +29,27 @@ type Bookmark = Schemas['BookmarkResponse'];
 /** Close a popup window (context-menu pages) or the action popup after saving. */
 function done(settings: Settings) {
 	if (settings.autoClose) setTimeout(() => window.close(), 900);
+}
+
+/**
+ * POST /bookmarks body for a draft: the page's own metadata goes as
+ * client_metadata, and title/description/cover only when the user changed
+ * them (so the server still replaces junk and fills gaps).
+ */
+export function createBody(d: Draft) {
+	const page = d.page;
+	const edited = (v: string, fromPage?: string) =>
+		page && v === (fromPage ?? '') ? undefined : v || undefined;
+	return {
+		url: d.url,
+		title: edited(d.title, page?.title),
+		description: edited(d.description, page?.description),
+		cover: edited(d.cover, page?.image),
+		tags: d.tags,
+		starred: d.starred,
+		collection: d.collection?.id,
+		...(page ? {client_metadata: page} : {}),
+	};
 }
 
 const fromBookmark = (b: Bookmark): Draft =>
@@ -66,15 +93,10 @@ export function SavePage({
 
 	const create = useCallback(
 		(d: Draft) =>
-			lv.bookmarks.create({
-				url: d.url,
-				title: d.title,
-				description: d.description,
-				tags: d.tags,
-				cover: d.cover,
-				starred: d.starred,
-				collection: d.collection?.id,
-			}),
+			// client_metadata isn't in @linkvite/js 4.0's types yet
+			lv.bookmarks.create(
+				createBody(d) as Parameters<typeof lv.bookmarks.create>[0],
+			),
 		[lv],
 	);
 
@@ -106,19 +128,21 @@ export function SavePage({
 			}
 			let draft = emptyDraft({
 				url,
-				title: tab.title ?? '',
+				title: isChallengeTitle(tab.title ?? '') ? '' : (tab.title ?? ''),
 				favicon: tab.favIconUrl ?? '',
 				collection: settingsRef.current.defaultCollection,
 			});
 			if (mode === 'local') {
 				const info = await pageInfo(tab.id);
-				if (info)
+				const page = clientMetadata(info);
+				if (info && page)
 					draft = {
 						...draft,
-						title: info.title || draft.title,
-						description: info.description,
-						cover: info.image,
-						favicon: info.favicon || draft.favicon,
+						title: page.title || draft.title,
+						description: page.description,
+						cover: page.image,
+						favicon: page.favicon || draft.favicon,
+						page: {...page, title: page.title || draft.title},
 					};
 			} else {
 				try {

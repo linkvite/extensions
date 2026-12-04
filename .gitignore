@@ -43,3 +43,6 @@ output/
 
 # Built Extensions
 linkvite-extension-*.zip
+chrome-mv*
+firefox-mv*
+safari-mv*
