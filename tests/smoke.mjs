@@ -113,7 +113,7 @@ await ctx.route(
 		route.fulfill({
 			status: 200,
 			contentType: 'text/html',
-			body: '<title>An article</title><meta name="description" content="About things"><h1>An article</h1>',
+			body: '<title>An article</title><meta name="description" content="About things"><style>p{}</style><script>window.secret = 1</script><h1>An article</h1><p>Body text.</p>',
 		}),
 );
 await ctx.route(/ws\.linkvite\.io/, (route) => route.abort());
@@ -170,6 +170,10 @@ await step('saves a page (context-menu window)', async () => {
 	assert.equal(body.client_metadata?.source, 'dom', JSON.stringify(body));
 	assert.ok(body.client_metadata.title, 'page title sent');
 	assert.equal(body.title, undefined, 'unedited title not sent explicitly');
+	// the page as the user had it, for reader mode on sites that block servers
+	assert.ok(body.client_html?.includes('<p>Body text.</p>'), 'page html sent');
+	assert.ok(!body.client_html.includes('<script'), 'scripts stripped');
+	assert.ok(!body.client_html.includes('<style'), 'styles stripped');
 });
 
 await step('"Open" opens the bookmark in a normal tab', async () => {

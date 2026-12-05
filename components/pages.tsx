@@ -49,6 +49,7 @@ export function createBody(d: Draft) {
 		starred: d.starred,
 		collection: d.collection?.id,
 		...(page ? {client_metadata: page} : {}),
+		...(page && d.html ? {client_html: d.html} : {}),
 	};
 }
 
@@ -143,6 +144,8 @@ export function SavePage({
 						cover: page.image,
 						favicon: page.favicon || draft.favicon,
 						page: {...page, title: page.title || draft.title},
+						// only with real page metadata: never a challenge page's HTML
+						html: info.html || undefined,
 					};
 			} else {
 				try {
