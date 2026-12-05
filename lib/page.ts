@@ -5,6 +5,8 @@ export type PageInfo = {
 	description: string;
 	image: string;
 	favicon: string;
+	/** The page's HTML without scripts and styles, for reader mode ('' if too big). */
+	html: string;
 };
 
 /** Runs in the page (scripting.executeScript): read title, description, image, icon. */
@@ -28,7 +30,24 @@ function readPage(): PageInfo {
 	const icon = document.querySelector<HTMLLinkElement>(
 		'link[rel~="icon"], link[rel="apple-touch-icon"]',
 	);
+	// What the user is looking at, for the server's reader view: sites that
+	// block servers (Medium, Cloudflare challenges) stay readable. Scripts,
+	// styles and embeds are dropped (readability ignores them anyway).
+	// Limits are inlined: this function is serialized into the page.
+	let html = '';
+	try {
+		const root = document.documentElement.cloneNode(true) as HTMLElement;
+		for (const el of root.querySelectorAll(
+			'script, style, noscript, template, iframe, svg, canvas, link[rel="stylesheet"], link[rel="preload"], link[rel="modulepreload"]',
+		))
+			el.remove();
+		html = `<!doctype html>${root.outerHTML}`;
+		if (html.length > 2_000_000) html = '';
+	} catch {
+		html = '';
+	}
 	return {
+		html,
 		url: location.href,
 		title:
 			meta('og:title', 'twitter:title') || document.title || location.hostname,

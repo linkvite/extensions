@@ -19,6 +19,8 @@ export type Draft = {
 	 * so the server can tell it from fields the user typed.
 	 */
 	page?: ClientMetadata | null;
+	/** The tab's HTML (scripts and styles stripped), sent as client_html for reader mode. */
+	html?: string;
 };
 
 export const emptyDraft = (p: Partial<Draft> = {}): Draft => ({
