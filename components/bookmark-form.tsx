@@ -40,10 +40,13 @@ export function BookmarkForm({
 	draft,
 	onChange,
 	hideUrl,
+	hideCollection,
 }: {
 	draft: Draft;
 	onChange: (d: Draft) => void;
 	hideUrl?: boolean;
+	/** signed out: collections live in the account */
+	hideCollection?: boolean;
 }) {
 	const set = (p: Partial<Draft>) => onChange({...draft, ...p});
 	return (
@@ -95,12 +98,14 @@ export function BookmarkForm({
 				</button>
 			</div>
 
-			<Field label="Collection">
-				<CollectionPicker
-					value={draft.collection}
-					onChange={(collection) => set({collection})}
-				/>
-			</Field>
+			{hideCollection ? null : (
+				<Field label="Collection">
+					<CollectionPicker
+						value={draft.collection}
+						onChange={(collection) => set({collection})}
+					/>
+				</Field>
+			)}
 
 			<Field label="Tags">
 				<TagInput value={draft.tags} onChange={(tags) => set({tags})} />

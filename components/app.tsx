@@ -1,6 +1,8 @@
 import {Settings2} from 'lucide-react';
+import {useState} from 'react';
 import {Toaster} from 'sonner';
 import {APP_URL} from '@/lib/env';
+import {GuestPage, GuestUpload} from './guest';
 import {useSession, useSettings, useTheme} from './hooks';
 import {OptionsPage} from './options';
 import {ImagePage, LinkPage, SavePage, TabsPage} from './pages';
@@ -30,6 +32,9 @@ export function App({
 	const session = useSession();
 	const [settings, setSettings] = useSettings();
 	useTheme(settings?.theme);
+	// signed out, the popup saves to this browser; signing in is a step aside
+	const [signingIn, setSigningIn] = useState(false);
+	const guest = page === 'save' || page === 'link';
 
 	const frame = cn(
 		'flex flex-col bg-background',
@@ -56,7 +61,22 @@ export function App({
 				richColors
 			/>
 			{session === null ? (
-				<SignIn />
+				guest && !signingIn ? (
+					<GuestPage
+						link={
+							page === 'link'
+								? {
+										url: params.get('url') ?? '',
+										text: params.get('text') ?? '',
+									}
+								: undefined
+						}
+						tabId={Number(params.get('tabId')) || undefined}
+						onSignIn={() => setSigningIn(true)}
+					/>
+				) : (
+					<SignIn onBack={guest ? () => setSigningIn(false) : undefined} />
+				)
 			) : (
 				<>
 					<header className="flex items-center gap-2 border-b border-line px-4 py-3">
@@ -79,6 +99,7 @@ export function App({
 							</button>
 						) : null}
 					</header>
+					<GuestUpload />
 					<main className="flex-1 p-4">
 						{page === 'save' ? (
 							<SavePage
