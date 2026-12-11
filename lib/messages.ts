@@ -1,7 +1,8 @@
 /**
  * Typed messages from the popup/options pages to the background worker, which
- * owns the tokens (lib/auth.ts).
+ * owns the tokens (lib/auth.ts) and long jobs the popup can't outlive.
  */
+import type {UploadState} from './guest';
 import type {Session} from './storage';
 
 export type Request =
@@ -15,7 +16,8 @@ export type Request =
 			accessToken: string;
 			refreshToken: string;
 	  }
-	| {type: 'auth:signout'};
+	| {type: 'auth:signout'}
+	| {type: 'guest:upload'};
 
 type Responses = {
 	'auth:token': string | null;
@@ -24,6 +26,7 @@ type Responses = {
 	'auth:oauth': Session;
 	'auth:complete': Session;
 	'auth:signout': null;
+	'guest:upload': UploadState;
 };
 
 type Envelope<T> = {ok: true; value: T} | {ok: false; error: string};

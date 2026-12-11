@@ -1,6 +1,7 @@
 // End-to-end smoke test: loads the built Chrome extension (.output/chrome-mv3)
-// in Chromium with the Linkvite API mocked, then signs in, saves a page the way
-// the context menu does, and opens the saved bookmark.
+// in Chromium with the Linkvite API mocked, then saves without an account, signs
+// in, uploads those saves, saves a page the way the context menu does, and opens
+// the saved bookmark.
 //
 //   pnpm build && pnpm test
 //
@@ -46,6 +47,9 @@ const ok = (data) => ({
 });
 
 const calls = [];
+const creates = [];
+const existing = new Set();
+let failAt = '';
 const bodies = {};
 const results = [];
 async function step(name, fn) {
@@ -80,7 +84,7 @@ await ctx.route(`${API}/**`, (route) => {
 		case 'GET /v1/user/':
 			return route.fulfill(ok(user));
 		case 'POST /v1/bookmarks/exists':
-			return route.fulfill(ok({exists: false}));
+			return route.fulfill(ok({exists: existing.has(req.postDataJSON()?.url)}));
 		case 'GET /v1/parser':
 			return route.fulfill(
 				ok({
@@ -91,6 +95,13 @@ await ctx.route(`${API}/**`, (route) => {
 				}),
 			);
 		case 'POST /v1/bookmarks':
+			if (req.postDataJSON()?.url === failAt)
+				return route.fulfill({
+					status: 500,
+					contentType: 'application/json',
+					body: '{"ok":false,"error":"server is down"}',
+				});
+			creates.push(req.postDataJSON());
 			return route.fulfill(ok(bookmark));
 		case 'GET /v1/bookmarks/bmk_1':
 			return route.fulfill(ok(bookmark));
@@ -133,33 +144,148 @@ await step('manifest is MV3 with the omnibox keyword', async () => {
 	assert.equal(m.omnibox?.keyword, 'lv');
 });
 
-const popup = await ctx.newPage();
-await step('signed out: popup shows the sign-in form', async () => {
-	await popup.goto(popupURL());
-	await popup.getByLabel('Email or username').waitFor({timeout: 10_000});
-	await popup.getByText('Create an account').waitFor();
-});
-
-await step('signs in with a password', async () => {
-	await popup.getByLabel('Email or username').fill('kayode');
-	await popup.getByLabel('Password').fill('correct horse');
-	await popup.getByRole('button', {name: /sign in/i}).click();
-	await popup
-		.getByLabel('Email or username')
-		.waitFor({state: 'detached', timeout: 10_000});
-	assert.ok(calls.includes('POST /v1/auth/login'), 'login request sent');
-});
-
 const article = await ctx.newPage();
 await article.goto(PAGE);
 const tabId = await sw.evaluate(
 	async (url) => (await chrome.tabs.query({url}))[0]?.id,
 	PAGE,
 );
+const stored = (key) =>
+	sw.evaluate(async (k) => (await chrome.storage.local.get(k))[k], key);
+
+const popup = await ctx.newPage();
+await step(
+	'signed out: saves the page in this browser, with a warning',
+	async () => {
+		assert.ok(tabId, 'found the article tab');
+		await popup.goto(popupURL(`?window=1&page=save&tabId=${tabId}`));
+		await popup.locator('[data-guest-warning]').waitFor({timeout: 10_000});
+		await popup.getByText(/saved in this browser only/i).waitFor();
+		assert.equal(await popup.getByLabel('Collection').count(), 0);
+		await popup.getByRole('button', {name: 'Save on this device'}).click();
+		await popup.locator('[data-guest-list] li').waitFor();
+		const saved = await stored('guest');
+		assert.equal(saved.length, 1);
+		assert.equal(saved[0].url, PAGE);
+		assert.equal(saved[0].title, 'An article');
+		assert.equal(saved[0].page?.source, 'dom');
+		assert.ok(!calls.length, `nothing sent while signed out: ${calls}`);
+	},
+);
+
+await step('signed out: saving the same page again updates it', async () => {
+	await popup.getByLabel('Title').fill('My article');
+	await popup.getByRole('button', {name: 'Update'}).click();
+	await popup.locator('[data-guest-list]').getByText('My article').waitFor();
+	assert.equal((await stored('guest')).length, 1);
+});
+
+await step('signed out: saves a link from the context menu', async () => {
+	const link = await ctx.newPage();
+	await link.goto(
+		popupURL(
+			`?window=1&page=link&url=${encodeURIComponent('https://example.test/other')}&text=Other`,
+		),
+	);
+	await link.getByRole('button', {name: 'Save on this device'}).click();
+	await link.locator('[data-guest-list] li').nth(1).waitFor();
+	const saved = await stored('guest');
+	assert.deepEqual(
+		saved.map((g) => g.url),
+		['https://example.test/other', PAGE],
+	);
+	await link.close();
+});
+
+await step('signed out: a saved link can be removed', async () => {
+	const link = await ctx.newPage();
+	await link.goto(
+		popupURL(
+			`?window=1&page=link&url=${encodeURIComponent('https://example.test/gone')}&text=Gone`,
+		),
+	);
+	await link.getByRole('button', {name: 'Save on this device'}).click();
+	await link.getByRole('button', {name: 'Remove Gone'}).click();
+	await link.getByRole('button', {name: 'Save on this device'}).waitFor();
+	assert.equal((await stored('guest')).length, 2);
+	await link.close();
+});
+
+await step(
+	'signs in with a password (and can step back out of it)',
+	async () => {
+		await popup.getByRole('button', {name: 'Sign in', exact: true}).click();
+		await popup.getByLabel('Email or username').waitFor({timeout: 10_000});
+		await popup.getByText('Create an account').waitFor();
+		await popup.getByText('Continue without an account').click();
+		await popup.locator('[data-guest-warning]').waitFor();
+		await popup.getByText('Sign in to keep them').click();
+		await popup.getByLabel('Email or username').fill('kayode');
+		await popup.getByLabel('Password').fill('correct horse');
+		await popup.getByRole('button', {name: /sign in/i}).click();
+		await popup
+			.getByLabel('Email or username')
+			.waitFor({state: 'detached', timeout: 10_000});
+		assert.ok(calls.includes('POST /v1/auth/login'), 'login request sent');
+	},
+);
+
+await step('signed in: uploads what was saved in this browser', async () => {
+	const banner = popup.locator('[data-guest-upload]');
+	await banner.getByText(/2 links saved in this browser/).waitFor();
+	assert.equal((await stored('guest')).length, 2, 'nothing uploads by itself');
+	existing.add('https://example.test/other');
+	await banner.getByRole('button', {name: 'Upload 2 links'}).click();
+	await banner.waitFor({state: 'detached', timeout: 10_000});
+	await popup
+		.getByText(/Uploaded 1 link; 1 already in your Linkvite/)
+		.waitFor();
+	assert.equal((await stored('guest')).length, 0, 'local copies removed');
+	assert.equal(creates.length, 1, 'the one already in the account is skipped');
+	// the edited title goes as the user's; the page's own data as client_metadata
+	assert.equal(creates[0].url, PAGE);
+	assert.equal(creates[0].title, 'My article');
+	assert.equal(creates[0].client_metadata?.source, 'dom');
+	existing.clear();
+});
+
+await step('signed in: nothing is kept in this browser', async () => {
+	assert.equal(await popup.locator('[data-guest-warning]').count(), 0);
+	assert.equal(await popup.locator('[data-guest-upload]').count(), 0);
+});
+
+await step('an upload that fails keeps the rest for another try', async () => {
+	await sw.evaluate(async () => {
+		const g = (n) => ({
+			id: `g${n}`,
+			url: `https://example.test/q${n}`,
+			title: `Q${n}`,
+			description: '',
+			tags: '',
+			cover: '',
+			favicon: '',
+			starred: false,
+			savedAt: n,
+		});
+		await chrome.storage.local.set({guest: [g(3), g(2), g(1)]});
+	});
+	failAt = 'https://example.test/q2';
+	const banner = popup.locator('[data-guest-upload]');
+	await banner.getByRole('button', {name: 'Upload 3 links'}).click();
+	await banner.getByText(/Stopped after 1 of 3/).waitFor({timeout: 10_000});
+	// oldest first: q1 went up, q2 failed, q3 never tried
+	assert.deepEqual(
+		(await stored('guest')).map((g) => g.id),
+		['g3', 'g2'],
+	);
+	failAt = '';
+	await banner.getByRole('button', {name: 'Try again'}).click();
+	await banner.waitFor({state: 'detached', timeout: 10_000});
+	assert.equal((await stored('guest')).length, 0);
+});
 
 const save = await ctx.newPage();
 await step('saves a page (context-menu window)', async () => {
-	assert.ok(tabId, 'found the article tab');
 	await save.goto(popupURL(`?window=1&page=save&tabId=${tabId}`));
 	await save.getByRole('button', {name: /^save$/i}).click({timeout: 10_000});
 	await save.getByText('Saved to Linkvite.').waitFor({timeout: 10_000});

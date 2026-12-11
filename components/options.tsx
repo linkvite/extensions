@@ -106,7 +106,8 @@ export function OptionsPage({
 
 			<p className="text-xs text-muted">
 				Tip: type <kbd className="rounded border border-line px-1">lv</kbd> and
-				a space in the address bar to search your bookmarks.
+				a space in the address bar to search your bookmarks, then pick one to
+				open it.
 			</p>
 		</div>
 	);

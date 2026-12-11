@@ -8,7 +8,9 @@ import {
 	signOut,
 } from '@/lib/auth';
 import {APP_URL} from '@/lib/env';
+import {guestSaves, searchGuest, uploadGuest, uploadItem} from '@/lib/guest';
 import {listen} from '@/lib/messages';
+import {getSettings} from '@/lib/storage';
 
 type MenuId =
 	| 'save:page'
@@ -65,6 +67,17 @@ export default defineBackground(() => {
 			await signOut();
 			return null;
 		},
+		'guest:upload': async () => {
+			if (!(await accessToken())) throw new Error('Sign in first');
+			const {defaultCollection} = await getSettings();
+			return uploadGuest(backgroundClient(), defaultCollection?.id);
+		},
+	});
+
+	// a worker that was stopped mid-upload leaves "running" behind: clear it,
+	// what's left in local storage uploads on the next try
+	void uploadItem.getValue().then((u) => {
+		if (u?.running) void uploadItem.setValue({...u, running: false});
 	});
 
 	browser.runtime.onInstalled.addListener(async () => {
@@ -114,7 +127,17 @@ export default defineBackground(() => {
 	browser.omnibox?.setDefaultSuggestion({description: 'Search Linkvite'});
 	browser.omnibox?.onInputChanged.addListener(async (text, suggest) => {
 		const q = text.trim();
-		if (!q || !(await accessToken())) return;
+		if (!q) return;
+		if (!(await accessToken())) {
+			// signed out: the links saved in this browser
+			suggest(
+				searchGuest(await guestSaves(), q).map((g) => ({
+					content: g.url,
+					description: `${escapeXml(g.title || g.url)} <url>${escapeXml(g.url)}</url>`,
+				})),
+			);
+			return;
+		}
 		try {
 			const res = await backgroundClient().search.search({
 				q,

@@ -1,6 +1,12 @@
 import {useEffect, useMemo, useState} from 'react';
 import {pageClient} from '@/lib/api';
 import {
+	type GuestSave,
+	guestItem,
+	type UploadState,
+	uploadItem,
+} from '@/lib/guest';
+import {
 	getSettings,
 	type Session,
 	type Settings,
@@ -54,4 +60,24 @@ export function useClient() {
 
 export function errorMessage(err: unknown): string {
 	return err instanceof Error ? err.message : String(err);
+}
+
+/** Links saved in this browser without an account, newest first. */
+export function useGuestSaves(): GuestSave[] | undefined {
+	const [g, setG] = useState<GuestSave[] | undefined>(undefined);
+	useEffect(() => {
+		guestItem.getValue().then(setG);
+		return guestItem.watch(setG);
+	}, []);
+	return g;
+}
+
+/** Progress of moving those links into the account (null: never started). */
+export function useGuestUpload(): UploadState | null {
+	const [u, setU] = useState<UploadState | null>(null);
+	useEffect(() => {
+		uploadItem.getValue().then(setU);
+		return uploadItem.watch(setU);
+	}, []);
+	return u;
 }

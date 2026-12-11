@@ -18,7 +18,7 @@ import {Button, cn, Field, Input, Spinner, TabLink} from './ui';
 const oauthAvailable =
 	!!OAUTH_CLIENT_ID && !!browser.identity?.launchWebAuthFlow;
 
-export function SignIn() {
+export function SignIn({onBack}: {onBack?: () => void}) {
 	const [mode, setMode] = useState<'password' | 'qr'>('password');
 	return (
 		<div className="flex flex-col gap-4 p-5">
@@ -58,6 +58,15 @@ export function SignIn() {
 					Create an account
 				</TabLink>
 			</p>
+			{onBack ? (
+				<button
+					type="button"
+					onClick={onBack}
+					className="text-center text-xs text-muted hover:text-foreground hover:underline"
+				>
+					Continue without an account
+				</button>
+			) : null}
 		</div>
 	);
 }
